@@ -1,0 +1,221 @@
+---
+title: "Soccer Match Statistics: Deliverable 5 Draft"
+author: "Leyla Kacurova"
+date: "2026-11-13"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+---
+
+# Libraries
+
+```{r libraries, message=FALSE, warning=FALSE}
+library(ggplot2) # Creates all charts
+library(knitr)   # Formats tables in the HTML report
+```
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, warning=FALSE, message=FALSE, fig.width=8, fig.height=4.8)
+result_colors <- c("Win"="#247B72", "Draw"="#D19A35", "Loss"="#B95D64")
+theme_set(theme_minimal(base_size=12))
+soccer <- read.csv("soccer_matches.csv", stringsAsFactors=FALSE)
+soccer$result <- factor(soccer$result, levels=c("Win", "Draw", "Loss"))
+soccer$venue <- factor(soccer$venue, levels=c("Home", "Away"))
+```
+
+# Summary
+
+This project examines how shooting, goals, possession, and home or away venue relate to soccer match results. I used a **simulated dataset of 30 matches**, with one row per match. My original proposal planned to study real NCAA Division I women's soccer team statistics, but Deliverables 3–5 use a smaller simulated practice dataset instead. I checked data quality, calculated descriptive statistics, compared match-result groups, and made four charts using ggplot2.
+
+There were `r sum(soccer$result=="Win")` wins, `r sum(soccer$result=="Draw")` draw, and `r sum(soccer$result=="Loss")` losses. The team averaged `r round(mean(soccer$shots),1)` shots and `r round(mean(soccer$goals_for),1)` goals per match. Shots on target and goals scored had a correlation of `r round(cor(soccer$shots_on_target,soccer$goals_for),2)`. The analysis suggests that shooting accuracy and goals allowed matter when looking at results, but these simulated numbers cannot establish what causes real teams to win.
+
+# Purpose
+
+My goal is to explore which match statistics are associated with better soccer results. My original proposal focused on goals, shots, and wins in women's college soccer. Because my current dataset represents individual simulated matches instead of real college teams, I adjusted the questions:
+
+1. How do shots, shots on target, goals scored, and goals allowed differ across wins, draws, and losses?
+2. Are shots on target associated with more goals scored?
+3. Do home and away matches have different results in this sample?
+4. Does scoring change consistently across the numbered match sequence?
+
+# Data
+
+## Dataset and data dictionary
+
+The data file is `soccer_matches.csv`, containing `r nrow(soccer)` rows and `r ncol(soccer)` original columns. Each row is one simulated match. This is not verified NCAA or actual team data. The original data-source link from Deliverable 1 is provided under References for the original proposal, **not as the source of these simulated values**.
+
+| Feature | What it represents | Classification | R type after loading | Units |
+|:--|:--|:--|:--|:--|
+| match_id | Sequential match identifier, not a calendar date | Identifier (numerical code) | integer | match number |
+| venue | Whether the match was at home or away | Categorical | factor | none |
+| shots | Total shots attempted | Numerical, discrete | integer | shots |
+| shots_on_target | Shots on target | Numerical, discrete | integer | shots |
+| goals_for | Goals scored | Numerical, discrete | integer | goals |
+| goals_against | Goals conceded | Numerical, discrete | integer | goals |
+| possession_pct | Share of possession | Numerical | integer | percent (%) |
+| result | Match outcome | Categorical | factor | none |
+
+*Note:* R's `read.csv()` typically imports these whole-number columns as `integer`; use `str(soccer)` below to confirm the types in your installation.
+
+```{r data-preview}
+knitr::kable(head(soccer), caption="First six matches")
+dim(soccer)
+str(soccer)
+```
+
+## Missing values and quality checks
+
+```{r missing-values}
+missing_table <- data.frame(variable=names(soccer), missing_count=colSums(is.na(soccer)))
+knitr::kable(missing_table, caption="Missing values by variable")
+checks <- data.frame(
+  check=c("Duplicate match IDs", "Duplicate complete rows", "Negative counts", "Shots on target greater than shots", "Goals scored greater than shots on target", "Possession outside 0–100%", "Result inconsistent with goals", "Invalid venue"),
+  count=c(sum(duplicated(soccer$match_id)), sum(duplicated(soccer)),
+    sum(soccer$shots<0 | soccer$shots_on_target<0 | soccer$goals_for<0 | soccer$goals_against<0),
+    sum(soccer$shots_on_target>soccer$shots), sum(soccer$goals_for>soccer$shots_on_target),
+    sum(soccer$possession_pct<0 | soccer$possession_pct>100),
+    sum((soccer$goals_for>soccer$goals_against & soccer$result!="Win") |
+        (soccer$goals_for==soccer$goals_against & soccer$result!="Draw") |
+        (soccer$goals_for<soccer$goals_against & soccer$result!="Loss")),
+    sum(!soccer$venue %in% c("Home", "Away"))))
+knitr::kable(checks, caption="Data quality checks")
+```
+
+The dataset has `r sum(is.na(soccer))` missing cells, so no missing values needed removal or replacement. The quality checks flagged `r sum(checks$count)` issues. No records were removed.
+
+## Data cleaning and tidiness
+
+The dataset was already tidy: each row represents one match, each column represents one feature, and each cell contains one value. Therefore, `pivot_longer()` was not needed. I imported the CSV and converted `venue` and `result` to factors with a consistent order for plotting. I did not filter out any rows or create extra derived columns in the main dataset. The cleaned data frame remains `r nrow(soccer)` rows by `r ncol(soccer)` columns; its first rows are shown above.
+
+# Exploratory Data Analysis
+
+## Numerical summaries
+
+```{r numerical-summaries}
+num_cols <- c("shots","shots_on_target","goals_for","goals_against","possession_pct")
+summary_table <- data.frame(variable=num_cols,
+  mean=sapply(soccer[num_cols],mean), median=sapply(soccer[num_cols],median),
+  minimum=sapply(soccer[num_cols],min), maximum=sapply(soccer[num_cols],max),row.names=NULL)
+summary_table[-1] <- round(summary_table[-1],2)
+knitr::kable(summary_table, caption="Numerical summary statistics")
+```
+
+The team averaged `r round(mean(soccer$shots),1)` shots, `r round(mean(soccer$shots_on_target),1)` shots on target, `r round(mean(soccer$goals_for),1)` goals scored, and `r round(mean(soccer$goals_against),1)` goals conceded per match. The average possession was `r round(mean(soccer$possession_pct),1)`%.
+
+## Categorical frequency tables
+
+```{r frequencies}
+knitr::kable(as.data.frame(table(soccer$result)),col.names=c("Result","Matches"),caption="Results frequency")
+knitr::kable(as.data.frame(table(soccer$venue)),col.names=c("Venue","Matches"),caption="Venue frequency")
+```
+
+There were `r sum(soccer$result=="Win")` wins, `r sum(soccer$result=="Draw")` draw, and `r sum(soccer$result=="Loss")` losses. The sample includes `r sum(soccer$venue=="Home")` home and `r sum(soccer$venue=="Away")` away matches.
+
+## Chart 1: Distribution of shots
+
+```{r shots-histogram}
+ggplot(soccer,aes(x=shots)) +
+ geom_histogram(binwidth=3,boundary=0,fill="#397B91",color="white") +
+ labs(title="Distribution of shots per match",x="Shots per match (count)",y="Number of matches")
+```
+
+Shot attempts range from `r min(soccer$shots)` to `r max(soccer$shots)` in the sample. The histogram shows that shot volume varies rather than remaining constant.
+
+## Chart 2: Match result frequencies
+
+```{r results-bar}
+ggplot(soccer,aes(x=result,fill=result)) + geom_bar(width=.65,show.legend=FALSE) +
+ scale_fill_manual(values=result_colors,drop=FALSE) +
+ labs(title="Match results in the sample",x="Match result",y="Number of matches")
+```
+
+Losses (`r sum(soccer$result=="Loss")`) were more frequent than wins (`r sum(soccer$result=="Win")`), with only one draw. A result count alone does not show which playing statistics explain the outcomes.
+
+## Chart 3: Shots on target and goals scored
+
+```{r shots-goals-scatter}
+ggplot(soccer,aes(x=shots_on_target,y=goals_for,color=result)) +
+ geom_jitter(width=.12,height=.08,size=2.6,alpha=.85) +
+ scale_color_manual(values=result_colors,drop=FALSE) +
+ labs(title="Shots on target and goals scored",x="Shots on target (count)",y="Goals scored (count)",color="Match result")
+```
+
+There is a moderate positive association between shots on target and goals scored, but the relationship is not perfect. The point colors show that the final outcome also depends on goals conceded.
+
+## Chart 4: Goals across the match sequence
+
+```{r goals-sequence}
+ggplot(soccer,aes(x=match_id,y=goals_for,color=result)) +
+ geom_line(aes(group=1),color="#A7B2BC",linewidth=.7) + geom_point(size=2.8) +
+ scale_color_manual(values=result_colors,drop=FALSE) +
+ scale_x_continuous(breaks=seq(1,30,by=5)) +
+ labs(title="Goals scored across the 30-match sequence",subtitle="Match number is not a calendar date",x="Match number",y="Goals scored (count)",color="Match result")
+```
+
+Goals scored move up and down across the sequence. Since `match_id` is only an identifier, this graph should not be interpreted as a real seasonal trend.
+
+## Comparison of outcomes
+
+```{r group-comparison}
+by_result <- aggregate(cbind(shots,shots_on_target,goals_for,goals_against,possession_pct) ~ result,
+                       data=soccer,FUN=mean)
+by_result[-1] <- round(by_result[-1],2)
+knitr::kable(by_result,caption="Average match statistics by result")
+```
+
+Winning matches have an average of `r round(mean(soccer$shots_on_target[soccer$result=="Win"]),2)` shots on target, versus `r round(mean(soccer$shots_on_target[soccer$result=="Loss"]),2)` in losses. This is a descriptive comparison, not proof that one statistic causes a win.
+
+```{r boxplot}
+ggplot(soccer,aes(x=result,y=shots_on_target,fill=result)) +
+ geom_boxplot(alpha=.8,show.legend=FALSE) + scale_fill_manual(values=result_colors) +
+ labs(title="Shots on target by match result",x="Match result",y="Shots on target (count)")
+```
+
+The box plots compare the spread and median of shots on target across outcome groups. The draw group contains only one match, so its distribution cannot be assessed reliably.
+
+# Results
+
+## Methods and reasoning
+
+I used frequency tables and group averages to compare match outcomes, Pearson correlation to examine the association between two numerical variables, and counts by venue to compare home and away results. These straightforward descriptive methods fit a small practice dataset and the research questions. They do not establish causation.
+
+## Question 1: How do playing statistics differ by result?
+
+The group summary table above shows that wins averaged `r round(mean(soccer$goals_for[soccer$result=="Win"]),2)` goals scored and `r round(mean(soccer$goals_against[soccer$result=="Win"]),2)` conceded, compared with `r round(mean(soccer$goals_for[soccer$result=="Loss"]),2)` scored and `r round(mean(soccer$goals_against[soccer$result=="Loss"]),2)` conceded in losses. Winning matches also had more shots on target on average, although they did not have more total shots on average. Goals scored and conceded are directly connected to the definition of a win or loss.
+
+## Question 2: Are shots on target associated with goals scored?
+
+```{r shots-goals-correlation}
+correlation <- cor(soccer$shots_on_target,soccer$goals_for)
+round(correlation,3)
+```
+
+The correlation is `r round(correlation,2)`, a moderate positive relationship in this sample. Chart 3 supports this by showing that matches with more shots on target often have more goals, though not always.
+
+## Question 3: Does venue relate to results?
+
+```{r venue-results}
+venue_results <- as.data.frame.matrix(table(soccer$venue,soccer$result))
+knitr::kable(venue_results,caption="Match results by venue")
+```
+
+The home matches included `r sum(soccer$venue=="Home" & soccer$result=="Win")` wins out of `r sum(soccer$venue=="Home")`, compared with `r sum(soccer$venue=="Away" & soccer$result=="Win")` wins out of `r sum(soccer$venue=="Away")` away matches. The sample shows a higher home win share, but it is too small and simulated to draw conclusions about real home advantage.
+
+## Question 4: Is there a consistent change across matches?
+
+Chart 4 shows fluctuations in goals scored rather than a clear steady rise or fall. Because match numbers are not dates and the opponents are unknown, I cannot claim that the team improved or declined over a season.
+
+# Conclusions
+
+In these 30 simulated matches, shots on target had a moderate positive relationship with goals scored, winning matches had higher average shots on target than losses, and home matches had more wins than away matches. However, more total shots did not automatically mean more wins. Looking at scoring and goals allowed together provides a fuller description of results.
+
+The main limitations are the small sample, simulated values, only one draw, and missing information about opponent strength, injuries, shot quality, and real match dates. Also, results are defined by goals scored versus goals allowed, so that comparison is partly automatic. For future work, I would use a verified women's college soccer dataset, include more teams and seasons, and investigate whether shot accuracy or possession predicts results after accounting for opponent strength.
+
+# References
+
+- Carnegie Mellon University, Statistical Computing and Consulting. *LM Project Requirements / NCAA Division I Women's Soccer dataset* (source named in my original Deliverable 2 proposal; not the source of the simulated values used here). https://stat.cmu.edu/cmsac/sure/materials/lm_project_requirements.html
+- Freeman, M., & Ross, J. *Programming Skills for Data Science*. Course textbook.
+- `soccer_matches.csv`. Simulated 30-match practice dataset used for Deliverables 3–5; not an externally verified data source.
+- R Core Team. *R documentation*. https://www.r-project.org/
+- Wickham, H. et al. *ggplot2 documentation*. https://ggplot2.tidyverse.org/
